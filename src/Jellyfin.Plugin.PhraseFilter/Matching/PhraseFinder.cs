@@ -11,9 +11,11 @@ public sealed partial class PhraseFinder
     private static readonly TimeSpan MaxGap = TimeSpan.FromSeconds(2);
 
     private readonly List<Regex> _patterns = [];
+    private readonly bool _matchGodDamn;
 
     public PhraseFinder(bool matchGodDamn, IEnumerable<string> extraPhrases)
     {
+        _matchGodDamn = matchGodDamn;
         if (matchGodDamn)
         {
             _patterns.Add(GodDamn());
@@ -30,6 +32,29 @@ public sealed partial class PhraseFinder
                     TimeSpan.FromSeconds(1)));
             }
         }
+    }
+
+    /// <summary>
+    /// Finds phrases in text written down by speech recognition, which spells them more freely ("god am", "gotdam").
+    /// Only for places where the subtitles already say the phrase is spoken.
+    /// </summary>
+    public IReadOnlyList<(int Index, int Length)> FindSpoken(string text)
+    {
+        var found = new List<(int Index, int Length)>();
+        IEnumerable<Regex> patterns = _matchGodDamn ? [SpokenGodDamn(), .. _patterns] : _patterns;
+        foreach (var match in patterns.SelectMany(p => p.Matches(text)).OrderBy(m => m.Index))
+        {
+            if (found.Count > 0 && match.Index < found[^1].Index + found[^1].Length)
+            {
+                found[^1] = (found[^1].Index, Math.Max(found[^1].Index + found[^1].Length, match.Index + match.Length) - found[^1].Index);
+            }
+            else
+            {
+                found.Add((match.Index, match.Length));
+            }
+        }
+
+        return found;
     }
 
     public IReadOnlyList<PhraseHit> Find(IReadOnlyList<SubtitleCue> cues)
@@ -78,6 +103,9 @@ public sealed partial class PhraseFinder
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         1000)]
     private static partial Regex GodDamn();
+
+    [GeneratedRegex(@"\bg(?:o|a|aw)[dt]+\W*(?:[dt][ae]|a)m+[nb]*(?:it|ed(?:est|ly)?|ing|est|s)?\b(?:\W*it\b)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
+    private static partial Regex SpokenGodDamn();
 
     [GeneratedRegex(@"[\p{L}\p{N}]+")]
     private static partial Regex Word();

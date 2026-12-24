@@ -14,3 +14,48 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet test
+      # The speech library needs libgomp, which Jellyfin's container does not have. Debian 12's works on newer systems too.
+      - name: Add libgomp
+        run: |
+          docker run --rm -v "$PWD/artifacts/PhraseFilter/runtimes:/out" debian:12 bash -ec '
+            dpkg --add-architecture arm64; dpkg --add-architecture amd64
+            apt-get update -q
+            cd /tmp
+            for pair in amd64:linux-x64 arm64:linux-arm64; do
+              apt-get download -q "libgomp1:${pair%%:*}"
+              dpkg-deb -x libgomp1_*_"${pair%%:*}".deb "${pair%%:*}"
+              install -m 755 "$(find "${pair%%:*}" -name "libgomp.so.1.*" -type f)" "/out/${pair##*:}/libgomp.so.1"
+            done'
+          ls -l artifacts/PhraseFilter/runtimes/linux-*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin
+          path: artifacts/PhraseFilter
+
+  # Runs the plugin inside the Jellyfin image that servers use, to catch anything missing there.
+  jellyfin:
+    needs: test
+    runs-on: ubuntu-latest
+    container: jellyfin/jellyfin:12.4.20261026-211555
+    env:
+      MODEL_SHA256: c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends python3 espeak-ng curl
+      # A real server only has what is in the image, so the test must not bring its own copy.
+      - run: if ldconfig -p | grep libgomp; then exit 1; fi
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin
+          path: artifacts/PhraseFilter
+      - uses: actions/cache@v4
+        with:
+          path: model
+          key: ggml-small.en-c6138d6d
+      - run: |
+          mkdir -p model
+          test -f model/ggml-small.en.bin || curl -fsSL -o model/ggml-small.en.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en.bin
+          echo "$MODEL_SHA256  model/ggml-small.en.bin" | sha256sum -c
+      - run: |
+          export PATH="/usr/lib/jellyfin-ffmpeg:$PATH"
+          python3 tests/integration/run.py --jellyfin /jellyfin --plugin artifacts/PhraseFilter --model model/ggml-small.en.bin

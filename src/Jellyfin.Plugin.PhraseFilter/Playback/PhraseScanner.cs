@@ -59,7 +59,7 @@ public sealed class PhraseScanner(ISubtitleEncoder subtitleEncoder, ILogger<Phra
                     using var reader = new StreamReader(stream, Encoding.UTF8);
                     var cues = SrtParser.Parse(await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false));
                     entries += cues.Count;
-                    hits.AddRange(finder.Find(cues));
+                    hits.AddRange(finder.Find(cues).Select(h => h with { Track = subtitle.Index }));
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -75,7 +75,7 @@ public sealed class PhraseScanner(ISubtitleEncoder subtitleEncoder, ILogger<Phra
             throw new InvalidOperationException($"None of the subtitles of {item.Name} could be read.", failure);
         }
 
-        var scan = new MovieScan(entries > 0, hits.OrderBy(h => h.Start).ToList());
+        var scan = new MovieScan(entries > 0, hits.OrderBy(h => h.Start).ToList(), fingerprint);
         logger.LogInformation(
             "Checked {Movie}: {Cues} subtitle entries, {Hits} phrase matches",
             item.Name,

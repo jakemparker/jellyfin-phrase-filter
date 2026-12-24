@@ -1,4 +1,5 @@
 using Jellyfin.Plugin.PhraseFilter.Playback;
+using Jellyfin.Plugin.PhraseFilter.Speech;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.MediaEncoding;
 using MediaBrowser.Controller.Plugins;
@@ -18,6 +19,8 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
             ?? throw new InvalidOperationException("Phrase Filter does not support this version of Jellyfin.");
 
         serviceCollection.AddSingleton<PhraseScanner>();
+        serviceCollection.AddSingleton<MovieAudio>();
+        serviceCollection.AddSingleton<PhraseTimingStore>();
         serviceCollection.Configure<MvcOptions>(options => options.Filters.Add<PlaybackInfoFilter>());
 
         // Wrap Jellyfin's own transcode manager.

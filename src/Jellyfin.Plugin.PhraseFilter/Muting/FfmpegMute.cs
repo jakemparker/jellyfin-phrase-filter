@@ -13,8 +13,12 @@ public static partial class FfmpegMute
     private const int WindowsPerFilter = 50;
 
     /// <summary>Returns the command with the windows silenced.</summary>
+    /// <param name="arguments">The ffmpeg command.</param>
+    /// <param name="windows">What to silence, in movie time.</param>
+    /// <param name="startTime">Where in the movie playback starts.</param>
+    /// <param name="clockStart">What the file's clock says at the first moment of the movie.</param>
     /// <exception cref="InvalidOperationException">The audio is being copied or is missing, so it cannot be muted.</exception>
-    public static string Apply(string arguments, IReadOnlyList<MuteWindow> windows, TimeSpan startTime)
+    public static string Apply(string arguments, IReadOnlyList<MuteWindow> windows, TimeSpan startTime, TimeSpan clockStart = default)
     {
         if (windows.Count == 0)
         {
@@ -27,7 +31,7 @@ public static partial class FfmpegMute
             throw new InvalidOperationException("The audio is not being re-encoded, so phrases cannot be muted.");
         }
 
-        var filter = BuildFilter(arguments, windows, startTime);
+        var filter = BuildFilter(arguments, windows, startTime, clockStart);
         if (filter.Length == 0)
         {
             return arguments;
@@ -40,11 +44,14 @@ public static partial class FfmpegMute
             : arguments.Insert(codec.Index + codec.Length, $" -af \"{filter}\"");
     }
 
-    private static string BuildFilter(string arguments, IReadOnlyList<MuteWindow> windows, TimeSpan startTime)
+    private static string BuildFilter(string arguments, IReadOnlyList<MuteWindow> windows, TimeSpan startTime, TimeSpan clockStart)
     {
-        // With -copyts ffmpeg's clock is the movie's clock. Without it, the clock restarts at the point playback began.
+        // With -copyts ffmpeg's clock is the file's clock, which starts at clockStart unless -start_at_zero is given.
+        // Without it, the clock restarts at the point playback began.
         var keepsMovieClock = CopyTimestamps().IsMatch(arguments);
-        var offset = keepsMovieClock ? TimeSpan.Zero : startTime;
+        var offset = !keepsMovieClock ? startTime
+            : arguments.Contains("-start_at_zero", StringComparison.Ordinal) ? TimeSpan.Zero
+            : -clockStart;
         var slack = !keepsMovieClock && startTime > TimeSpan.Zero && arguments.Contains("-noaccurate_seek", StringComparison.Ordinal)
             ? SeekUncertainty
             : TimeSpan.Zero;
