@@ -74,7 +74,7 @@ public sealed partial class PhraseFinder
 
     // "God damn", "goddammit", "God-damned", "gawd damn", "G-d d*mn", "God d---" and so on. "Good damn" is not a match.
     [GeneratedRegex(
-        @"(?<![\p{L}\p{N}])(?:g(?:o|0|aw|[*#@_\-]{1,3})d[^\p{L}\p{N}]*|gott?)d(?:(?:a|@|[*#_\-]{1,3})(?:m|[*#_\-])(?:n|m|[*#_\-])*(?:\s*it|ed(?:est)?|ing|est)?|[*#_\-]{2,})(?![\p{L}\p{N}])",
+        @"(?<![\p{L}\p{N}])(?:g(?:o|0|aw|[*#@_\-]{1,3})d[^\p{L}\p{N}]*|gott?)d(?:(?:a|@|[*#_\-]{1,3})(?:m|[*#_\-])(?:n|m|[*#_\-])*(?:\s*it|ed(?:est|ly)?|ing|est|s)?|[*#_\-]{2,})(?![\p{L}\p{N}])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         1000)]
     private static partial Regex GodDamn();

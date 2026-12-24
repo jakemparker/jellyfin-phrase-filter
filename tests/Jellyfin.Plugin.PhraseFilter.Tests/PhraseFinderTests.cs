@@ -28,6 +28,8 @@ public class PhraseFinderTests
     [InlineData("God d---")]
     [InlineData("g*dd*mn")]
     [InlineData("goddamnedest")]
+    [InlineData("goddamnedly")]
+    [InlineData("God damns")]
     public void FindsEverySpelling(string phrase)
         => Assert.Single(GodDamn.Find([Cue(1, 3, $"Well, {phrase} now.")]));
 

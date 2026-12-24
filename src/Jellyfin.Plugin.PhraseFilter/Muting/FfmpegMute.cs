@@ -9,6 +9,9 @@ public static partial class FfmpegMute
     // With -noaccurate_seek a stream can begin up to a keyframe before the requested time, so its clock is only roughly known.
     private static readonly TimeSpan SeekUncertainty = TimeSpan.FromSeconds(10);
 
+    // ffmpeg rejects an expression with more than about 100 terms.
+    private const int WindowsPerFilter = 50;
+
     /// <summary>Returns the command with the windows silenced.</summary>
     /// <exception cref="InvalidOperationException">The audio is being copied or is missing, so it cannot be muted.</exception>
     public static string Apply(string arguments, IReadOnlyList<MuteWindow> windows, TimeSpan startTime)
@@ -30,10 +33,10 @@ public static partial class FfmpegMute
             return arguments;
         }
 
-        // ffmpeg keeps only the last -af, so an existing one has to be extended.
+        // ffmpeg keeps only the last -af, so an existing one has to be extended. Muting goes first, because later filters may shift the clock.
         var existing = AudioFilter().Match(arguments);
         return existing.Success
-            ? arguments.Insert(existing.Groups[1].Index + existing.Groups[1].Length, "," + filter)
+            ? arguments.Insert(existing.Groups[1].Index, filter + ",")
             : arguments.Insert(codec.Index + codec.Length, $" -af \"{filter}\"");
     }
 
@@ -54,7 +57,7 @@ public static partial class FfmpegMute
                 $"between(t,{Math.Max(0, w.Start.TotalSeconds):0.###},{w.End.TotalSeconds:0.###})"))
             .ToArray();
 
-        return ranges.Length == 0 ? string.Empty : $"volume=0:enable='{string.Join('+', ranges)}'";
+        return string.Join(',', ranges.Chunk(WindowsPerFilter).Select(chunk => $"volume=0:enable='{string.Join('+', chunk)}'"));
     }
 
     [GeneratedRegex(@"(?<=^|\s)-(?:codec|c):a(?::0)?\s+(\S+)")]

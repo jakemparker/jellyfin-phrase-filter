@@ -102,8 +102,18 @@ def make_media(root):
                     "sine=frequency=440:duration=120", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "48",
                     "-c:a", "aac", "-ac", "2", str(phrase)], check=True)
     shutil.copy(phrase, clean)
-    phrase.with_suffix(".en.srt").write_text(SRT)
+    # The phrase at 20s is only in the second, shorter subtitle file.
+    phrase.with_suffix(".en.srt").write_text(SRT.replace("God damn it", "Gosh darn it"))
+    phrase.with_suffix(".en.sdh.srt").write_text("\n\n".join(SRT.split("\n\n")[1:2]) + "\n")
     clean.with_suffix(".en.srt").write_text(SRT.split("\n\n")[0] + "\n")
+    # An unlabelled file in another language must not hide the English subtitles inside the movie.
+    folder = root / "Foreign Movie (2003)"
+    folder.mkdir()
+    foreign = folder / "Foreign Movie (2003).mkv"
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(phrase), "-i", "-", "-map", "0", "-map", "1", "-c", "copy", "-c:s", "srt",
+                    "-metadata:s:s:0", "language=eng", str(foreign)], input=SRT, text=True, check=True)
+    foreign.with_suffix(".srt").write_text("1\n00:00:20,000 --> 00:00:23,000\nMaldita sea, Bill.\n")
+    files["Foreign Movie"] = foreign
     return files
 
 
@@ -162,7 +172,7 @@ def main():
         def scanned():
             items = call("GET", "/Items?recursive=true&includeItemTypes=Movie&fields=MediaStreams", token=admin)["Items"]
             ready = [i for i in items if any(s["Type"] == "Subtitle" for s in i.get("MediaStreams", []))]
-            return {i["Name"].split(" (")[0]: i["Id"] for i in ready} if len(ready) == 2 else None
+            return {i["Name"].split(" (")[0]: i["Id"] for i in ready} if len(ready) == len(files) else None
 
         movies = wait_for("the library scan", scanned)
 
@@ -193,8 +203,20 @@ def main():
         check("filtered profile: refuses to play rather than play unmuted", silences(BASE + sneaky) is None)
         stop("filtered")
 
+        source = play("filtered", "Foreign Movie")
+        check("filtered profile: built-in English subtitles are used despite an unlabelled file", not source["SupportsDirectPlay"])
+
         source = play("filtered", "Clean Movie")
         check("filtered profile: movie without the phrase plays as the original file", source["SupportsDirectPlay"])
+
+        subtitle = files["Clean Movie"].with_suffix(".en.srt")
+        subtitle.rename(subtitle.with_suffix(".gone"))
+        try:
+            play("filtered", "Clean Movie")
+            refused = False
+        except urllib.error.HTTPError:
+            refused = True
+        check("filtered profile: unreadable subtitles stop playback", refused)
 
         source = play("other", "Phrase Movie")
         check("other profile: plays the original file", source["SupportsDirectPlay"])

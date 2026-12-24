@@ -68,11 +68,8 @@ public sealed class MutingTranscodeManager(
     // Any failure here stops playback, so the phrase is never played by mistake.
     private async Task<string> MuteAsync(StreamState state, string arguments, CancellationToken cancellationToken)
     {
-        var item = libraryManager.GetItemById(state.Request.Id);
-        if (item is null)
-        {
-            return arguments;
-        }
+        var item = libraryManager.GetItemById(state.Request.Id)
+            ?? throw new InvalidOperationException("The movie was not found, so its phrases cannot be muted.");
 
         var scan = await scanner.ScanAsync(item, state.MediaSource, cancellationToken).ConfigureAwait(false);
         var windows = MuteWindow.Merge(

@@ -14,9 +14,9 @@ public class FfmpegMuteTests
             FfmpegMute.Apply("-ss 10 -i \"a.mkv\" -codec:v:0 copy -codec:a:0 aac -ac 2 -copyts -y \"o\"", Windows, TimeSpan.FromSeconds(10)));
 
     [Fact]
-    public void ExtendsAnExistingFilter()
+    public void MutesBeforeAnExistingFilter()
         => Assert.Contains(
-            "-af \"volume=2,volume=0:enable='between(t,20,22.5)+between(t,70,71)'\" -copyts",
+            "-af \"volume=0:enable='between(t,20,22.5)+between(t,70,71)',volume=2\" -copyts",
             FfmpegMute.Apply("-codec:a:0 libfdk_aac -ac 2 -af \"volume=2\" -copyts", Windows, TimeSpan.Zero),
             StringComparison.Ordinal);
 
@@ -53,6 +53,14 @@ public class FfmpegMuteTests
         {
             CultureInfo.CurrentCulture = before;
         }
+    }
+
+    [Fact]
+    public void SplitsManyWindowsOverSeveralFilters()
+    {
+        var many = Enumerable.Range(0, 120).Select(i => Window(i * 10, (i * 10) + 1)).ToArray();
+        var filters = FfmpegMute.Apply("-codec:a:0 aac", many, TimeSpan.Zero).Split("volume=0:enable=")[1..];
+        Assert.Equal([50, 50, 20], filters.Select(f => f.Split("between(").Length - 1));
     }
 
     [Fact]

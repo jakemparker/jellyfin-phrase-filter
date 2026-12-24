@@ -28,8 +28,9 @@ public sealed class PhraseScanner(ISubtitleEncoder subtitleEncoder, ILogger<Phra
             .OrderByDescending(s => s.IsExternal)
             .ToList();
 
-        // Reading tracks inside the movie file is slow, so they are only used when there is no subtitle file.
-        if (subtitles.Any(s => s.IsExternal))
+        // Reading tracks inside the movie file is slow, so they are skipped when a subtitle file is labelled English.
+        // A file with no label may be in another language.
+        if (subtitles.Any(s => s.IsExternal && s.Language?.StartsWith("en", StringComparison.OrdinalIgnoreCase) == true))
         {
             subtitles.RemoveAll(s => !s.IsExternal);
         }
@@ -41,9 +42,11 @@ public sealed class PhraseScanner(ISubtitleEncoder subtitleEncoder, ILogger<Phra
             return cached.Scan;
         }
 
-        // The fullest track is the one least likely to be a partial or signs-only track.
-        IReadOnlyList<SubtitleCue> best = [];
-        var failed = false;
+        // Every track is used, because one may be censored or incomplete.
+        var finder = new PhraseFinder(configuration.MuteGodDamn, configuration.ExtraPhrases);
+        var hits = new List<PhraseHit>();
+        var entries = 0;
+        Exception? failure = null;
         foreach (var subtitle in subtitles)
         {
             try
@@ -55,29 +58,32 @@ public sealed class PhraseScanner(ISubtitleEncoder subtitleEncoder, ILogger<Phra
                 {
                     using var reader = new StreamReader(stream, Encoding.UTF8);
                     var cues = SrtParser.Parse(await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false));
-                    if (cues.Count > best.Count)
-                    {
-                        best = cues;
-                    }
+                    entries += cues.Count;
+                    hits.AddRange(finder.Find(cues));
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                failed = true;
+                failure = ex;
                 logger.LogWarning(ex, "Could not read subtitle track {Index} of {Movie}", subtitle.Index, item.Name);
             }
         }
 
-        var finder = new PhraseFinder(configuration.MuteGodDamn, configuration.ExtraPhrases);
-        var scan = new MovieScan(best.Count > 0, finder.Find(best));
+        // Not being able to check is different from finding nothing, so it must not look like a clean movie.
+        if (failure is not null && entries == 0)
+        {
+            throw new InvalidOperationException($"None of the subtitles of {item.Name} could be read.", failure);
+        }
+
+        var scan = new MovieScan(entries > 0, hits.OrderBy(h => h.Start).ToList());
         logger.LogInformation(
             "Checked {Movie}: {Cues} subtitle entries, {Hits} phrase matches",
             item.Name,
-            best.Count,
+            entries,
             scan.Hits.Count);
 
         // A read failure may be temporary, so that answer is not remembered.
-        if (!failed)
+        if (failure is null)
         {
             _cache[source.Id] = (fingerprint, scan);
         }
