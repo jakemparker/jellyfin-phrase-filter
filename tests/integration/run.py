@@ -4,9 +4,11 @@
 Starts a throwaway server with the plugin, creates a filtered and an unfiltered profile, plays two
 generated movies as each of them, and listens for where the sound stops.
 
-    python3 tests/integration/run.py --jellyfin <folder with the jellyfin program> --plugin <plugin dll>
+    python3 tests/integration/run.py --jellyfin <folder with the jellyfin program> --plugin artifacts/PhraseFilter [--model <speech model>]
+
+With --model it also makes a movie with speech (needs `say` or `espeak-ng`) and checks that only the phrase is muted.
 """
-import argparse, hashlib, json, os, re, secrets, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.request
+import argparse, array, hashlib, json, re, secrets, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.request
 from pathlib import Path
 
 PORT = 18096
@@ -91,8 +93,51 @@ def close(found, expected, tolerance=0.12):
         abs(a - c) <= tolerance and abs(b - d) <= tolerance for (a, b), (c, d) in zip(found, expected))
 
 
-def make_media(root):
+def speak(text, work):
+    """Returns the text spoken, as 16 kHz samples without silence around it."""
+    if shutil.which("say"):
+        spoken = work / "spoken.aiff"
+        subprocess.run(["say", "-v", "Daniel", "-o", str(spoken), text], check=True)
+    else:
+        spoken = work / "spoken.wav"
+        subprocess.run(["espeak-ng", "-v", "en-us", "-s", "140", "-w", str(spoken), text], check=True)
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(spoken), "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], capture_output=True, check=True).stdout
+    spoken.unlink()
+    samples = array.array("h", raw)
+    loud = [i for i, value in enumerate(samples) if abs(value) > 250]
+    return samples[loud[0]:loud[-1]]
+
+
+def make_speech_movie(root, picture):
+    """Makes a movie where the phrase is spoken twice, and once only appears in the subtitles. Returns when it is spoken."""
+    sound = array.array("h", bytes(2 * 16000 * 120))
+    truth = []
+    for at, before, phrase, after in ((20, "Well,", "God damn it,", "Bill, I told you to stay in the truck."),
+                                      (70, "I am sick and tired of this", "God damn", "weather and I want to go home.")):
+        position = at * 16000
+        for part in (before, phrase, after):
+            samples = speak(part, root)
+            sound[position:position + len(samples)] = samples
+            if part == phrase:
+                truth.append((position / 16000, (position + len(samples)) / 16000))
+            position += len(samples) + 800
+    folder = root / "Speech Movie (2004)"
+    folder.mkdir()
+    movie = folder / "Speech Movie (2004).mkv"
+    # A faint tone runs throughout, so only muting makes true silence.
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(picture), "-f", "s16le", "-ar", "16000", "-ac", "1", "-i", "-",
+                    "-f", "lavfi", "-i", "sine=frequency=200:duration=120,volume=0.15", "-filter_complex", "[1][2]amix=inputs=2:normalize=0[a]",
+                    "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-ac", "2", str(movie)], input=sound.tobytes(), check=True)
+    movie.with_suffix(".en.srt").write_text(
+        "1\n00:00:19,700 --> 00:00:24,500\nWell, God damn it, Bill,\nI told you to stay in the truck.\n\n"
+        "2\n00:01:09,800 --> 00:01:15,500\nI am sick and tired of this\ngoddamn weather and I want to go home.\n\n"
+        "3\n00:01:40,000 --> 00:01:42,000\nGoddammit!\n")
+    return movie, truth
+
+
+def make_media(root, speech):
     files = {}
+    truth = []
     for name in ("Phrase Movie (2001)", "Clean Movie (2002)"):
         folder = root / name
         folder.mkdir(parents=True)
@@ -114,7 +159,18 @@ def make_media(root):
                     "-metadata:s:s:0", "language=eng", str(foreign)], input=SRT, text=True, check=True)
     foreign.with_suffix(".srt").write_text("1\n00:00:20,000 --> 00:00:23,000\nMaldita sea, Bill.\n")
     files["Foreign Movie"] = foreign
-    return files
+
+    # Like a TV recording: the file's clock does not start at zero.
+    folder = root / "Recorded Movie (2005)"
+    folder.mkdir()
+    recorded = folder / "Recorded Movie (2005).ts"
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(phrase), "-c", "copy", "-output_ts_offset", "30", str(recorded)], check=True)
+    recorded.with_suffix(".en.srt").write_text(SRT)
+    files["Recorded Movie"] = recorded
+
+    if speech:
+        files["Speech Movie"], truth = make_speech_movie(root, phrase)
+    return files, truth
 
 
 def main():
@@ -122,18 +178,18 @@ def main():
     parser.add_argument("--jellyfin", type=Path, required=True)
     parser.add_argument("--plugin", type=Path, required=True)
     parser.add_argument("--keep", action="store_true", help="keep the test folder and print where it is")
+    parser.add_argument("--model", type=Path, help="speech model; also tests muting only the phrase")
     options = parser.parse_args()
 
     work = Path(tempfile.mkdtemp(prefix="phrase-filter-")).resolve()
-    files = make_media(work / "movies")
+    files, truth = make_media(work / "movies", options.model)
     before = {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in files.values()}
     data = work / "data"
     (data / "config").mkdir(parents=True)
     (data / "config" / "network.xml").write_text(
         f"<NetworkConfiguration><InternalHttpPort>{PORT}</InternalHttpPort><PublicHttpPort>{PORT}</PublicHttpPort>"
         "<LocalNetworkAddresses><string>127.0.0.1</string></LocalNetworkAddresses><AutoDiscovery>false</AutoDiscovery></NetworkConfiguration>")
-    (data / "plugins" / "PhraseFilter").mkdir(parents=True)
-    shutil.copy(options.plugin, data / "plugins" / "PhraseFilter")
+    shutil.copytree(options.plugin, data / "plugins" / "PhraseFilter")
 
     log = open(work / "server.log", "w")
     server = subprocess.Popen(
@@ -163,7 +219,8 @@ def main():
             session = call("POST", "/Users/AuthenticateByName", {"Username": name, "Pw": password}, device=name)
             users[name] = (user["Id"], session["AccessToken"])
         call("POST", f"/Plugins/{PLUGIN_ID}/Configuration",
-             {"FilteredUserIds": [users["filtered"][0]], "MuteGodDamn": True, "ExtraPhrases": [], "PaddingMs": 150}, admin)
+             {"FilteredUserIds": [users["filtered"][0]], "MuteGodDamn": True, "ExtraPhrases": [], "PaddingMs": 150,
+              "SpeechModelPath": str(options.model.resolve()) if options.model else ""}, admin)
 
         call("POST", "/Library/VirtualFolders?name=Movies&collectionType=movies&refreshLibrary=true", {"LibraryOptions": {
             "PathInfos": [{"Path": str(work / "movies")}],
@@ -202,6 +259,31 @@ def main():
         sneaky = re.sub(r"(?i)&allowAudioStreamCopy=false", "", play("filtered", "Phrase Movie")["TranscodingUrl"])
         check("filtered profile: refuses to play rather than play unmuted", silences(BASE + sneaky) is None)
         stop("filtered")
+
+        found = silences(BASE + play("filtered", "Recorded Movie")["TranscodingUrl"])
+        check("filtered profile: right in a file whose clock does not start at zero", close(found, EXPECTED), str(found))
+        stop("filtered")
+
+        if options.model:
+            lines = [(19.55, 24.65), (69.65, 75.65), (99.85, 102.15)]
+            found = silences(BASE + play("filtered", "Speech Movie")["TranscodingUrl"])
+            check("speech: whole lines are muted before the overnight job", close(found, lines), str(found))
+            stop("filtered")
+
+            task = next(t for t in call("GET", "/ScheduledTasks", token=admin) if t["Key"] == "PhraseFilterFindExactPhrases")
+            started = time.time()
+            call("POST", f"/ScheduledTasks/Running/{task['Id']}", token=admin)
+            time.sleep(1)
+            wait_for("the speech job", lambda: call("GET", f"/ScheduledTasks/{task['Id']}", token=admin)["State"] == "Idle", 300)
+            result = call("GET", f"/ScheduledTasks/{task['Id']}", token=admin).get("LastExecutionResult") or {}
+            check("speech: the overnight job finishes", result.get("Status") == "Completed", f"{time.time() - started:.0f} s")
+
+            found = silences(BASE + play("filtered", "Speech Movie")["TranscodingUrl"]) or []
+            spoken = [f"{a:.2f}-{b:.2f}" for a, b in truth]
+            exact = len(found) == 3 and all(s <= a + 0.05 and a - s < 0.6 and e >= b - 0.05 and e - b < 0.6 for (s, e), (a, b) in zip(found, truth))
+            check("speech: only the phrase is muted afterwards", exact, f"spoken {spoken}, silent {[f'{a:.2f}-{b:.2f}' for a, b in found]}")
+            check("speech: a phrase that cannot be heard still mutes the whole line", close(found[2:], lines[2:]))
+            stop("filtered")
 
         source = play("filtered", "Foreign Movie")
         check("filtered profile: built-in English subtitles are used despite an unlabelled file", not source["SupportsDirectPlay"])

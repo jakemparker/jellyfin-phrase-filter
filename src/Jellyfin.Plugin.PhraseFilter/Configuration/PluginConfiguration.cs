@@ -13,6 +13,9 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Gets or sets other words or phrases to mute.</summary>
     public string[] ExtraPhrases { get; set; } = [];
 
-    /// <summary>Gets or sets the extra silence, in milliseconds, before and after each muted moment.</summary>
+    /// <summary>Gets or sets the extra silence, in milliseconds, before and after a muted subtitle entry.</summary>
     public int PaddingMs { get; set; } = 150;
+
+    /// <summary>Gets or sets where the speech model is. Empty means ggml-small.en.bin in the plugin's data folder.</summary>
+    public string SpeechModelPath { get; set; } = string.Empty;
 }

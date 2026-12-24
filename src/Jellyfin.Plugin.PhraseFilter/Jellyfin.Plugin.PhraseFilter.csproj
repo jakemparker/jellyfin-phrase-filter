@@ -5,6 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <Version>0.1.0.0</Version>
   </PropertyGroup>
 
@@ -13,6 +14,19 @@
     <!-- Jellyfin supplies these at run time, so they are not shipped with the plugin. -->
     <PackageReference Include="Jellyfin.Controller" Version="12.4.0" ExcludeAssets="runtime" />
     <PackageReference Include="Jellyfin.Model" Version="12.4.0" ExcludeAssets="runtime" />
+    <PackageReference Include="Whisper.net" Version="1.9.6" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
   </ItemGroup>
+
+  <!-- Collects what goes in Jellyfin's plugin folder. Windows files are left out: Jellyfin would try to load them as plugins. -->
+  <Target Name="CollectPlugin" AfterTargets="Build">
+    <ItemGroup>
+      <PluginFile Include="$(OutDir)$(AssemblyName).dll;$(OutDir)Whisper.net.dll;$(OutDir)Microsoft.Extensions.AI.Abstractions.dll" />
+      <PluginRuntime Include="$(OutDir)runtimes/linux-x64/**;$(OutDir)runtimes/linux-arm64/**;$(OutDir)runtimes/macos-arm64/**" />
+    </ItemGroup>
+    <RemoveDir Directories="$(MSBuildThisFileDirectory)../../artifacts/PhraseFilter" />
+    <Copy SourceFiles="@(PluginFile)" DestinationFolder="$(MSBuildThisFileDirectory)../../artifacts/PhraseFilter" />
+    <Copy SourceFiles="@(PluginRuntime)" DestinationFiles="@(PluginRuntime->'$(MSBuildThisFileDirectory)../../artifacts/PhraseFilter/runtimes/$([System.IO.Path]::GetFileName($([System.IO.Path]::GetDirectoryName('%(FullPath)'))))/%(Filename)%(Extension)')" />
+  </Target>
 
 </Project>

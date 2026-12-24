@@ -63,6 +63,13 @@ public class FfmpegMuteTests
         Assert.Equal([50, 50, 20], filters.Select(f => f.Split("between(").Length - 1));
     }
 
+    [Theory]
+    [InlineData("-codec:a:0 aac -copyts", "between(t,50,52.5)")]
+    [InlineData("-codec:a:0 aac -copyts -start_at_zero", "between(t,20,22.5)")]
+    [InlineData("-codec:a:0 aac", "between(t,20,22.5)")]
+    public void FollowsAFileClockThatDoesNotStartAtZero(string arguments, string expected)
+        => Assert.Contains(expected, FfmpegMute.Apply(arguments, Windows, TimeSpan.Zero, TimeSpan.FromSeconds(30)), StringComparison.Ordinal);
+
     [Fact]
     public void MergePadsAndJoinsWindows()
         => Assert.Equal(
