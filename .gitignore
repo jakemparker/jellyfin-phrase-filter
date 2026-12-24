@@ -1,0 +1,7 @@
+bin/
+obj/
+.local/
+artifacts/
+*.user
+.DS_Store
+.vs/
