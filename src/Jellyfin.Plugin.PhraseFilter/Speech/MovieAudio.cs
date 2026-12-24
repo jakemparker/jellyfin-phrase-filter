@@ -12,7 +12,7 @@ public sealed class MovieAudio(IMediaEncoder mediaEncoder)
 {
     /// <summary>Picks the track to listen to: English first, then the default one.</summary>
     public static MediaStream? PickTrack(MediaSourceInfo source)
-        => source.Protocol != MediaProtocol.File
+        => !IsPlainFile(source)
             ? null
             : source.MediaStreams
                 .Where(s => s.Type == MediaStreamType.Audio && !s.IsExternal)
@@ -47,7 +47,7 @@ public sealed class MovieAudio(IMediaEncoder mediaEncoder)
     /// <summary>Gets what the file's clock says at the first moment of the movie. Usually zero, but not in TV recordings.</summary>
     public async Task<TimeSpan> GetClockStartAsync(MediaSourceInfo source, CancellationToken cancellationToken)
     {
-        if (source.Protocol != MediaProtocol.File)
+        if (!IsPlainFile(source))
         {
             return TimeSpan.Zero;
         }
@@ -60,6 +60,10 @@ public sealed class MovieAudio(IMediaEncoder mediaEncoder)
             ? TimeSpan.FromSeconds(seconds)
             : TimeSpan.Zero;
     }
+
+    // Not a web address, a disc image or a DVD or Blu-ray folder.
+    private static bool IsPlainFile(MediaSourceInfo source)
+        => source.Protocol == MediaProtocol.File && source.VideoType is null or VideoType.VideoFile;
 
     private static string Seconds(TimeSpan time) => time.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture);
 

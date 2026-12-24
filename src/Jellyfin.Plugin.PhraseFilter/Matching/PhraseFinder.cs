@@ -104,7 +104,7 @@ public sealed partial class PhraseFinder
         1000)]
     private static partial Regex GodDamn();
 
-    [GeneratedRegex(@"\bg(?:o|a|aw)[dt]+\W*[dt]?[ae]m+[nb]*(?:it|ed(?:est|ly)?|ing|est|s)?\b(?:\W*it\b)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
+    [GeneratedRegex(@"\bg(?:o|a|aw)[dt]+\W*(?:[dt][ae]|a)m+[nb]*(?:it|ed(?:est|ly)?|ing|est|s)?\b(?:\W*it\b)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]
     private static partial Regex SpokenGodDamn();
 
     [GeneratedRegex(@"[\p{L}\p{N}]+")]

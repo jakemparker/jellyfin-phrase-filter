@@ -45,6 +45,9 @@ The job runs at 3 a.m. and can be started from Scheduled Tasks in the dashboard.
 runs. Intel and AMD processors need AVX2, which most have had since about 2013. Without the model or AVX2, the plugin still
 works but mutes whole lines.
 
+The complete plugin folder is the `plugin` artifact of the Test workflow. It includes `libgomp` from Debian (GPL-3.0 with
+the GCC Runtime Library Exception), which Jellyfin's container does not have.
+
 ## Development
 
 Needs the .NET 10 SDK. The end-to-end test also needs Python 3, `ffmpeg` and an unpacked Jellyfin 12.4 server.

@@ -25,6 +25,8 @@ public class SpeechTests
     [InlineData("a good damn day")]
     [InlineData("God made it so")]
     [InlineData("the game is on")]
+    [InlineData("we got 'em now")]
+    [InlineData("I got them all")]
     public void LeavesOtherSpeechAlone(string heard) => Assert.Empty(GodDamn.FindSpoken(heard));
 
     [Fact]
@@ -51,16 +53,29 @@ public class SpeechTests
         => Assert.Empty(SpokenPhraseLocator.Locate(Words(("Hello", 1), (" there", 2)), GodDamn)!);
 
     [Fact]
-    public void ClipsJoinNearbyLinesAndCountEachLineOnce()
+    public void ClipsJoinNearbyLinesAndNeedEachLineOnce()
     {
         // The same line from two subtitle tracks, a second line soon after, and one much later.
         var clips = SpeechClip.Plan([Hit(10, 12, 1), Hit(10.1, 12.2, 2), Hit(13, 14, 1), Hit(60, 62, 1)]);
 
         Assert.Equal(2, clips.Count);
-        Assert.Equal(2, clips[0].Expected);
         Assert.Equal(8.5, clips[0].Start.TotalSeconds, 3);
         Assert.Equal(15.5, clips[0].End.TotalSeconds, 3);
-        Assert.Equal(1, clips[1].Expected);
+
+        Assert.True(clips[0].IsExplainedBy([Window(10.5, 11), Window(13.2, 13.8)]));
+        Assert.False(clips[0].IsExplainedBy([Window(10.5, 11)]));
+        Assert.True(clips[1].IsExplainedBy([Window(61, 61.5)]));
+    }
+
+    [Fact]
+    public void EveryLineNeedsItsOwnPhrase()
+    {
+        // Two tracks that each report a different line, and two phrases heard at the first line only.
+        var clip = Assert.Single(SpeechClip.Plan([Hit(10, 12, 1), Hit(15, 17, 2)]));
+
+        Assert.False(clip.IsExplainedBy([Window(10.5, 11)]));
+        Assert.False(clip.IsExplainedBy([Window(10.2, 10.6), Window(11.2, 11.8)]));
+        Assert.True(clip.IsExplainedBy([Window(10.5, 11), Window(15.5, 16)]));
     }
 
     [Fact]

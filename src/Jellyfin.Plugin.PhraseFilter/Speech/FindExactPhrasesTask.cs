@@ -125,11 +125,8 @@ public sealed class FindExactPhrasesTask(
         foreach (var clip in SpeechClip.Plan(scan.Hits))
         {
             var samples = await audio.ReadAsync(source, track, clip.Start, clip.End, cancellationToken).ConfigureAwait(false);
-            var windows = await LocateAsync(samples, clip.Expected, finder, recognizer, cancellationToken).ConfigureAwait(false);
-            results.Add(new ClipTiming(
-                clip.Start,
-                clip.End,
-                windows?.Select(w => new MuteWindow(clip.Start + w.Start, clip.Start + w.End)).ToList()));
+            var windows = await LocateAsync(samples, clip, finder, recognizer, cancellationToken).ConfigureAwait(false);
+            results.Add(new ClipTiming(clip.Start, clip.End, windows));
         }
 
         store.Save(source, new PhraseTimings(PhraseTimingStore.Fingerprint(scan, source), track.Index, results));
@@ -143,14 +140,15 @@ public sealed class FindExactPhrasesTask(
 
     private static async Task<IReadOnlyList<MuteWindow>?> LocateAsync(
         float[] samples,
-        int expected,
+        SpeechClip clip,
         PhraseFinder finder,
         SpeechRecognizer recognizer,
         CancellationToken cancellationToken)
     {
         var words = await recognizer.ListenAsync(samples, cancellationToken).ConfigureAwait(false);
         var windows = SpokenPhraseLocator.Locate(words, finder);
-        if (windows is null || windows.Count < expected)
+        var inMovie = windows?.Select(w => new MuteWindow(clip.Start + w.Start, clip.Start + w.End)).ToList();
+        if (windows is null || inMovie is null || !clip.IsExplainedBy(inMovie))
         {
             return null;
         }
@@ -165,6 +163,6 @@ public sealed class FindExactPhrasesTask(
         }
 
         var remaining = await recognizer.ListenAsync(muted, cancellationToken).ConfigureAwait(false);
-        return finder.FindSpoken(string.Concat(remaining.Select(w => w.Text))).Count == 0 ? windows : null;
+        return finder.FindSpoken(string.Concat(remaining.Select(w => w.Text))).Count == 0 ? inMovie : null;
     }
 }

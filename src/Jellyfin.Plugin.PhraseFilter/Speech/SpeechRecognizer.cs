@@ -24,7 +24,9 @@ public sealed class SpeechRecognizer : IDisposable
         }
 
         // Jellyfin's own folder is searched by default, but the library is in the plugin's.
-        RuntimeOptions.LibraryPath = Path.Combine(Path.GetDirectoryName(typeof(SpeechRecognizer).Assembly.Location)!, "whisper");
+        var folder = Path.GetDirectoryName(typeof(SpeechRecognizer).Assembly.Location)!;
+        RuntimeOptions.LibraryPath = Path.Combine(folder, "whisper");
+        LoadOpenMp(folder);
 
         _factory = WhisperFactory.FromPath(modelPath, new WhisperFactoryOptions
         {
@@ -61,4 +63,15 @@ public sealed class SpeechRecognizer : IDisposable
     }
 
     public void Dispose() => _factory.Dispose();
+
+    // The speech library needs libgomp, which Jellyfin's container does not have. Once loaded, it is found by name.
+    private static void LoadOpenMp(string folder)
+    {
+        const string Name = "libgomp.so.1";
+        if (OperatingSystem.IsLinux() && !NativeLibrary.TryLoad(Name, out _))
+        {
+            var architecture = RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "linux-arm64" : "linux-x64";
+            NativeLibrary.Load(Path.Combine(folder, "runtimes", architecture, Name));
+        }
+    }
 }
